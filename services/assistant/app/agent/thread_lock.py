@@ -35,3 +35,17 @@ def thread_lock(pool: ConnectionPool, thread_id: str) -> Iterator[None]:
             yield
         finally:
             conn.execute(_UNLOCK, (thread_id,))
+
+
+def is_thread_busy(pool: ConnectionPool, thread_id: str) -> bool:
+    """A quick look, not a guard: True if another run holds the thread right now.
+
+    Used before a stream starts, so a busy thread still gets a real HTTP 409.
+    The run itself takes thread_lock() again, because another request can
+    start between this check and the run.
+    """
+    with pool.connection() as conn:
+        row = conn.execute(_TRY_LOCK, (thread_id,)).fetchone()
+        if row["locked"]:
+            conn.execute(_UNLOCK, (thread_id,))  # we only wanted to look
+        return not row["locked"]
