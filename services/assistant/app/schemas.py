@@ -3,10 +3,11 @@
 from typing import Any, Literal
 from uuid import UUID
 
+from fastapi.sse import ServerSentEvent
 from langchain_core.messages import AnyMessage
 from pydantic import BaseModel, Field
 
-from app.agent.assistant import Turn
+from app.agent.assistant import StreamEvent, Turn
 
 # ---------- requests ----------
 
@@ -85,3 +86,16 @@ class ThreadOut(TurnOut):
     def from_turn(cls, turn: Turn) -> "ThreadOut":
         base = TurnOut.from_turn(turn).model_dump()
         return cls(**base, messages=[MessageOut.from_message(m) for m in turn.messages])
+
+
+# ---------- streaming ----------
+
+
+def to_sse(event: StreamEvent) -> ServerSentEvent:
+    """One StreamEvent -> one SSE event: `event: <name>` + `data: <json>`.
+
+    "done" carries a TurnOut, the exact body POST /messages returns, so a client
+    handles the end of a stream with the same code as a normal reply.
+    """
+    data = TurnOut.from_turn(event.data) if isinstance(event.data, Turn) else event.data
+    return ServerSentEvent(event=event.event, data=data)

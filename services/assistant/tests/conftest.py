@@ -31,7 +31,6 @@ from collections.abc import Callable, Iterator  # noqa: E402
 import psycopg  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel  # noqa: E402
 from langchain_core.messages import AIMessage  # noqa: E402
 from langgraph.checkpoint.postgres import PostgresSaver  # noqa: E402
 from psycopg_pool import ConnectionPool  # noqa: E402
@@ -44,6 +43,7 @@ from app.main import app  # noqa: E402
 from app.routers.threads import get_assistant  # noqa: E402
 from app.tools import make_tools  # noqa: E402
 from tests.fake_api import FakeApi  # noqa: E402
+from tests.fake_model import StreamingFakeChatModel  # noqa: E402
 
 TEST_ASSISTANT_KEY = "test-assistant-key"
 AUTH = {"X-API-Key": TEST_ASSISTANT_KEY}
@@ -81,9 +81,12 @@ def clean_db(pool: ConnectionPool) -> ConnectionPool:
     return pool
 
 
-def fake_model(*replies: AIMessage) -> GenericFakeChatModel:
-    """Returns the given replies in order. It can't bind tools, so build_graph gets it as is."""
-    return GenericFakeChatModel(messages=iter(replies))
+def fake_model(*replies: AIMessage) -> StreamingFakeChatModel:
+    """Returns the given replies in order, and streams them like Gemini (tests/fake_model.py).
+
+    It can't bind tools, so build_graph gets it as is.
+    """
+    return StreamingFakeChatModel(messages=iter(replies))
 
 
 def build_assistant(api: FakeApi, pool: ConnectionPool, *replies: AIMessage) -> Assistant:

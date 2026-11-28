@@ -8,6 +8,8 @@ Small shops receive supplier invoices (PDFs or photos) and type every item into 
 
 **Status:** Phases 1–4 of 6 complete (running in separate **dev** and **prod** projects). Next: alerts and observability, then Terraform.
 
+**New: [StockSense Assistant](#stocksense-assistant-ai-agent)**, a LangGraph agent that answers stock questions and resolves invoice lines **only after the owner approves** (v1, running locally).
+
 ---
 
 ## How it works
@@ -127,6 +129,56 @@ flowchart LR
 
 **Deliberately not used:** Spanner, Bigtable, AlloyDB (built for much larger scale), Filestore (no shared file system needed), and organization policies/folders (require an organization domain).
 
+## StockSense Assistant (AI agent)
+
+A chat assistant for the shop owner, in its own service (`services/assistant`). It answers questions like *"What's running low?"* and fixes invoice lines that need review, but **every change waits for the owner's approval**.
+
+```mermaid
+flowchart LR
+    start(("question")) --> llm["llm (Gemini)"]
+    llm -->|"read calls"| read["read_tools"]
+    llm -->|"any write call"| pause{{"PAUSE: owner approves, edits or rejects"}}
+    pause --> write["write_tools"]
+    llm -->|"no calls"| answer(("answer"))
+    read --> llm
+    write --> llm
+```
+
+- **An agent, not a workflow:** the model chooses which tools to call. The invoice worker stays a fixed workflow, because its steps never change.
+- **Tools call the StockSense API**, never the database. Locking, the `stock_movements` audit trail and the `UNIQUE` guards apply to the agent too. No SQL is written by the model.
+- **Reads run freely; writes pause.** The graph stops before `write_tools`. The owner can approve, edit the arguments (for example, a different SKU), or reject. A rejection becomes a tool result, so the model explains it and nothing changes.
+- **Durable threads:** every step is a checkpoint in Postgres (`stocksense_assistant`, a separate database). A paused approval survives a restart, and two clicks on "approve" can't run a change twice (Postgres advisory lock per thread).
+- **Streaming:** answers arrive token by token as Server-Sent Events.
+
+| Tool | Kind | Calls |
+|---|---|---|
+| `list_low_stock` | read | `GET /products?low_stock=true` |
+| `get_product` | read | `GET /products/{sku}` |
+| `list_review_items` | read | `GET /invoices/review-items` |
+| `get_invoice` | read | `GET /invoices/{id}` |
+| `resolve_review_item` | **write (needs approval)** | `POST /invoices/{id}/items/{line_no}/resolve` |
+
+**Try it** (after `make up`; send `X-API-Key` = `ASSISTANT_API_KEY` from `.env`). Any new UUID is a new thread:
+
+```bash
+curl -N -X POST http://localhost:8002/threads/<uuid>/messages/stream -H "X-API-Key: <key>" -H "Content-Type: application/json" -d "{\"text\":\"What's running low?\"}"
+```
+
+```
+event: tool_call
+data: {"id": "...", "tool": "list_low_stock", "args": {}}
+
+event: token
+data: {"text": "Sugar 1kg is low"}
+
+event: done
+data: {"thread_id": "...", "status": "answered", "answer": "Sugar 1kg is low: ...", "proposals": []}
+```
+
+A change ends with `"status": "pending_approval"` and its proposals. Then call `POST /threads/<uuid>/approve` (optionally with `{"edits": [{"tool_call_id": "...", "args": {"sku": "..."}}]}`) or `POST /threads/<uuid>/reject` (optionally with `{"reason": "..."}`).
+
+**Stack:** LangGraph 1.x, Gemini (`langchain-google-genai`, AI Studio key locally), `PostgresSaver`, FastAPI SSE, LangSmith tracing. Tests use a scripted fake model, a fake API and real Postgres checkpoints, so they never call Gemini.
+
 ---
 
 ## Testing
@@ -144,11 +196,12 @@ Requirements: Docker Desktop and `make`.
 
 ```bash
 copy .env.example .env      # Windows CMD (macOS/Linux: cp .env.example .env)
-make up                     # Postgres + api + worker
+make up                     # Postgres + api + worker + assistant
 make migrate                # apply database migrations
 ```
 
 - API docs: `http://localhost:8000/docs` (send the `X-API-Key` header from your `.env`)
+- Assistant docs: `http://localhost:8002/docs` (needs `GOOGLE_API_KEY` in `.env`; its `X-API-Key` is `ASSISTANT_API_KEY`)
 - Worker: `http://localhost:8001`. Locally there is no Pub/Sub, so you play Pub/Sub yourself by posting a sample message (see `services/worker/samples/` and `services/worker/scripts/send_push.py`)
 
 Everything runs without Google Cloud locally:
@@ -161,7 +214,7 @@ Everything runs without Google Cloud locally:
 Tests and checks:
 
 ```bash
-make test     # api + worker tests against a separate test database
+make test     # api + worker + assistant tests against a separate test database
 make lint     # ruff
 make check    # what CI runs: lint + tests
 ```
@@ -174,14 +227,21 @@ All endpoints except health checks require the `X-API-Key` header.
 
 | Service | Method | Path | Purpose |
 |---|---|---|---|
-| api | `POST` / `GET` | `/products` | Add and list products |
+| api | `POST` / `GET` | `/products` | Add and list products (`?low_stock=true` for low stock only) |
 | api | `GET` | `/products/{sku}` | Get one product |
 | api | `POST` | `/stock/out` | Record a sale |
 | api | `POST` | `/invoices/upload-url` | Get a signed upload URL |
 | api | `GET` | `/invoices`, `/invoices/{invoice_id}` | Invoice status and results |
+| api | `GET` | `/invoices/review-items` | Invoice lines that need review, across invoices |
+| api | `POST` | `/invoices/{invoice_id}/items/{line_no}/resolve` | Match a review line to a product (adds stock once) |
 | api | `GET` | `/health`, `/health/ready` | Liveness and readiness |
 | worker | `POST` | `/pubsub/invoice-uploaded` | Pub/Sub push endpoint |
 | worker | `GET` | `/health` | Liveness |
+| assistant | `POST` | `/threads` | New thread id |
+| assistant | `POST` | `/threads/{id}/messages` | Ask (JSON reply) |
+| assistant | `POST` | `/threads/{id}/messages/stream` | Ask (Server-Sent Events) |
+| assistant | `GET` | `/threads/{id}` | Status and history |
+| assistant | `POST` | `/threads/{id}/approve`, `/threads/{id}/reject` | Decide on a waiting change |
 
 ---
 
@@ -195,10 +255,15 @@ stocksense/
 │   │   ├── alembic/      database migrations
 │   │   ├── tests/
 │   │   └── Dockerfile
-│   └── worker/
-│       ├── app/          routers/ (Pub/Sub push), extraction/ (Gemini + fake), services/
-│       ├── samples/      sample invoices and Pub/Sub messages
-│       ├── scripts/      local helpers (send a push, try an extraction)
+│   ├── worker/
+│   │   ├── app/          routers/ (Pub/Sub push), extraction/ (Gemini + fake), services/
+│   │   ├── samples/      sample invoices and Pub/Sub messages
+│   │   ├── scripts/      local helpers (send a push, try an extraction)
+│   │   ├── tests/
+│   │   └── Dockerfile
+│   └── assistant/
+│       ├── app/          agent/ (graph, nodes, approval flow), tools/, routers/ (threads)
+│       ├── db-init/      creates the stocksense_assistant database
 │       ├── tests/
 │       └── Dockerfile
 ├── ops/                  Cloud Storage lifecycle and Artifact Registry cleanup policies
