@@ -5,7 +5,7 @@ API_DIR := services/api
 WORKER_DIR := services/worker
 ASSISTANT_DIR := services/assistant
 
-.PHONY: up down logs logs-worker logs-assistant migrate assistant-db psql test-db test test-api test-worker test-assistant lint format check reset-db
+.PHONY: up down logs logs-worker logs-assistant migrate assistant-db psql test-db test test-api test-worker test-assistant lint format check reset-db eval-db eval eval-extraction
 
 up:            ## Build and start db + api + worker + assistant in the background
 	docker compose up -d --build db api worker assistant
@@ -59,3 +59,22 @@ reset-db:      ## DANGER: delete the local database volume and start again
 
 test-assistant: test-db   ## Checkpoints go to stocksense_assistant_test on db-test
 	cd $(ASSISTANT_DIR) && pytest
+
+# ---------- Evals (Phase B). They call real Gemini: they cost a little and need keys. ----------
+# Extra options go in ARGS, e.g.  make eval ARGS="--prompt evals/prompts/broken.txt"
+
+EVAL_PSQL := docker compose exec -T db psql -U stocksense -v ON_ERROR_STOP=1 --quiet --output=/dev/null
+
+eval-db:       ## Recreate stocksense_eval: drop, migrate, load evals/seed.sql (never touches stocksense)
+	docker compose up -d --wait db
+	docker compose --profile eval stop api-eval
+	$(EVAL_PSQL) -d postgres -c "DROP DATABASE IF EXISTS stocksense_eval WITH (FORCE)" -c "CREATE DATABASE stocksense_eval"
+	docker compose --profile eval run --rm --no-deps api-eval alembic upgrade head
+	$(EVAL_PSQL) -d stocksense_eval -f - < $(ASSISTANT_DIR)/evals/seed.sql
+	docker compose --profile eval up -d --build --wait api-eval
+
+eval: eval-db  ## Score the agent on the eval dataset (fresh data every run)
+	docker compose --profile eval run --rm --build assistant-eval python -m evals.run $(ARGS)
+
+eval-extraction: ## Score the worker's Gemini extraction on the sample invoices (runs on your laptop)
+	cd $(WORKER_DIR) && python samples/make_sample_invoices.py && python -m evals.run_extraction $(ARGS)

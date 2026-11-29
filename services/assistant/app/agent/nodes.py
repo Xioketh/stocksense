@@ -20,13 +20,18 @@ READ_TOOLS = "read_tools"
 WRITE_TOOLS = "write_tools"
 
 
-def make_llm_node(model: Runnable[LanguageModelInput, AIMessage]) -> Callable[[AgentState], dict]:
+def make_llm_node(
+    model: Runnable[LanguageModelInput, AIMessage], system_prompt: str = SYSTEM_PROMPT
+) -> Callable[[AgentState], dict]:
+    """system_prompt: the app always uses SYSTEM_PROMPT; evals pass another one
+    to measure a prompt change (Phase B)."""
+
     def llm(state: AgentState) -> dict:
         # The system prompt is added here on every call, not stored in state,
         # so changing the prompt never needs a migration of saved threads.
         # Only recent whole turns are sent; the checkpoint keeps everything.
         history = trim_history(state["messages"])
-        response = model.invoke([SystemMessage(SYSTEM_PROMPT), *history])
+        response = model.invoke([SystemMessage(system_prompt), *history])
         return {"messages": [response]}
 
     return llm

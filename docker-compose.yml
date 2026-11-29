@@ -96,6 +96,52 @@ services:
     volumes:
       - ./services/assistant/app:/app/app
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--reload"]
+  
+  api-eval:
+    profiles: ["eval"]
+    build:
+      context: ./services/api
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: stocksense_eval   # overrides DB_NAME from .env: the only difference from "api"
+    ports:
+      - "8003:8080"            # optional: open http://localhost:8003/docs to look at the eval data
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./services/api/app:/app/app
+      - ./services/api/alembic:/app/alembic
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    # The image has no curl, so Python checks /health. "--wait" and the runner's
+    # depends_on use this, so no eval starts before the API answers.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # The eval runner: the assistant's image, pointed at api-eval. It runs once and exits.
+  # evals/ is MOUNTED, not copied into the image, so production never ships eval code.
+  assistant-eval:
+    profiles: ["eval"]
+    build:
+      context: ./services/assistant
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      STOCKSENSE_API_URL: http://api-eval:8080   # the eval API, NOT the dev one
+      STOCKSENSE_API_KEY: ${API_KEY}
+    depends_on:
+      api-eval:
+        condition: service_healthy
+    volumes:
+      - ./services/assistant/app:/app/app:ro
+      - ./services/assistant/evals:/app/evals:ro
+    command: ["python", "-m", "evals.run"]
 
 volumes:
   pgdata:
