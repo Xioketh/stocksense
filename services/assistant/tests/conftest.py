@@ -44,6 +44,7 @@ from app.routers.threads import get_assistant  # noqa: E402
 from app.tools import make_tools  # noqa: E402
 from tests.fake_api import FakeApi  # noqa: E402
 from tests.fake_model import StreamingFakeChatModel  # noqa: E402
+from app.rag.store import EmbeddingStore  # noqa: E402
 
 TEST_ASSISTANT_KEY = "test-assistant-key"
 AUTH = {"X-API-Key": TEST_ASSISTANT_KEY}
@@ -121,3 +122,12 @@ def api_client(client: TestClient) -> Callable[[Assistant], TestClient]:
         return client
 
     return use
+
+@pytest.fixture
+def store(pool: ConnectionPool) -> EmbeddingStore:
+    """The REAL product_embeddings table (pgvector) in stocksense_assistant_test, emptied."""
+    store = EmbeddingStore(pool)
+    store.setup()
+    with pool.connection() as conn:
+        conn.execute("TRUNCATE product_embeddings")
+    return store
