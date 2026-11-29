@@ -6,11 +6,13 @@ takes a model that already has its tools bound.
 """
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
+from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent.graph import build_graph, run_config
 from app.agent.nodes import WRITE_TOOLS
+from app.agent.prompts import SYSTEM_PROMPT
 from app.tools import make_tools
 from tests.fake_api import FakeApi, product
 
@@ -95,3 +97,40 @@ def test_a_mixed_message_pauses_as_a_whole():
 
     assert state.next == (WRITE_TOOLS,)
     assert api.requests == []  # even the read waits for the decision
+
+
+def recording_model(seen: list[list[BaseMessage]]) -> RunnableLambda:
+    """A "model" that remembers what it was sent and always answers "ok"."""
+
+    def answer(messages: list[BaseMessage]) -> AIMessage:
+        seen.append(messages)
+        return AIMessage(content="ok")
+
+    return RunnableLambda(answer)
+
+
+def test_the_app_prompt_is_the_default():
+    seen: list[list[BaseMessage]] = []
+    graph = build_graph(recording_model(seen), make_tools(FakeApi().client()), InMemorySaver())
+
+    graph.invoke({"messages": [("user", "hi")]}, run_config("t"))
+
+    first = seen[0][0]
+    assert isinstance(first, SystemMessage)
+    assert first.content == SYSTEM_PROMPT
+
+
+def test_a_custom_prompt_reaches_the_model():
+    # Phase B: evals score another prompt by passing it here.
+    seen: list[list[BaseMessage]] = []
+    graph = build_graph(
+        recording_model(seen),
+        make_tools(FakeApi().client()),
+        InMemorySaver(),
+        system_prompt="You are a test prompt.",
+    )
+
+    graph.invoke({"messages": [("user", "hi")]}, run_config("t"))
+
+    assert seen[0][0].content == "You are a test prompt."
+    assert [m.type for m in seen[0]] == ["system", "human"]  # the prompt is never stored in state

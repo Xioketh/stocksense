@@ -7,3 +7,7 @@ httpx2==2.16.2
 ruff==0.17.5
 # Only for samples/make_sample_invoices.py (creates test PDFs).
 fpdf2==2.9.0
+
+# Phase B: the extraction eval (evals/run_extraction.py) records results in LangSmith.
+# Same version the assistant gets through langchain-core.
+langsmith==0.16.2

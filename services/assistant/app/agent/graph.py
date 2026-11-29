@@ -6,6 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agent.nodes import LLM, READ_TOOLS, WRITE_TOOLS, make_llm_node, make_router, make_tool_node
+from app.agent.prompts import SYSTEM_PROMPT
 from app.agent.state import AgentState
 from app.tools import ToolSet
 
@@ -18,15 +19,17 @@ def build_graph(
     model: Runnable[LanguageModelInput, AIMessage],
     tools: ToolSet,
     checkpointer: BaseCheckpointSaver,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> CompiledStateGraph:
     """llm -> (read_tools | write_tools | END); both tool nodes go back to llm.
 
     model: a chat model with tools already bound (tests pass a fake model).
     checkpointer is REQUIRED: the pause before write_tools only works with one.
     A3 uses InMemorySaver; A4 switches to PostgresSaver.
+    system_prompt: only evals change it, to score a different prompt.
     """
     graph = StateGraph(AgentState)
-    graph.add_node(LLM, make_llm_node(model))
+    graph.add_node(LLM, make_llm_node(model, system_prompt))
     graph.add_node(READ_TOOLS, make_tool_node(tools.read))
     graph.add_node(WRITE_TOOLS, make_tool_node(tools.all))  # mixed messages need the reads too
 
