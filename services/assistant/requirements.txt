@@ -16,3 +16,7 @@ langgraph-checkpoint-postgres==3.2.1
 psycopg[binary,pool]==3.3.9
 # HTTP client the tools use to call the StockSense API (same package the worker uses).
 httpx2==2.16.2
+# C: embeddings for product matching. Already installed by langchain-google-genai
+# (it needs >=3.3.0), but app/rag/embedder.py imports it directly, so we pin it.
+# No "pgvector" package: vectors go to Postgres as text ('[0.1,...]'::vector).
+google-genai==3.6.1

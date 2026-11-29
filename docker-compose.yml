@@ -3,7 +3,9 @@
 
 services:
   db:
-    image: postgres:16
+    # Postgres 16 + the pgvector extension (Phase C). Same major version as before,
+    # so the existing pgdata volume keeps working. Pinned: 0.8.2 = pgvector's version.
+    image: pgvector/pgvector:0.8.2-pg16-trixie
     environment:
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${DB_USER}
@@ -23,7 +25,7 @@ services:
 
   # A separate, throwaway database only for tests.
   db-test:
-    image: postgres:16
+    image: pgvector/pgvector:0.8.2-pg16-trixie   # same image as db: tests use pgvector too
     environment:
       POSTGRES_DB: stocksense_test
       POSTGRES_USER: stocksense

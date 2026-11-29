@@ -49,6 +49,15 @@ class Settings(BaseSettings):
     google_api_key: SecretStr
     gemini_model: str = "gemini-3.5-flash"
 
+    # ---------- Product matching (Phase C: RAG with pgvector) ----------
+    # The embedding model for product names and invoice wording. The same key pays for it.
+    # Changing it means re-embedding every product ("make embed-sync" does it):
+    # vectors from two different models can't be compared.
+    embedding_model: str = "gemini-embedding-2"
+    # The lowest similarity (0..1) that still counts as a suggestion. A starting guess:
+    # the retrieval eval (step 5) measures real scores and we set it from those.
+    match_min_score: float = Field(default=0.65, ge=0, le=1)
+
     # ---------- LangSmith tracing (read by the LangSmith SDK from env vars) ----------
     langsmith_tracing: bool = False
     langsmith_api_key: SecretStr | None = None
@@ -74,3 +83,4 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+    
