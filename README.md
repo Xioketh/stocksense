@@ -197,6 +197,24 @@ data: {"thread_id": "...", "status": "answered", "answer": "Sugar 1kg is low: ..
 
 A change ends with `"status": "pending_approval"` and its proposals. Then call `POST /threads/<uuid>/approve` (optionally with `{"edits": [{"tool_call_id": "...", "args": {"sku": "..."}}]}`) or `POST /threads/<uuid>/reject` (optionally with `{"reason": "..."}`).
 
+### Ask from Claude Desktop (MCP)
+
+The same read tools are also an **MCP server**, so any MCP client (Claude Desktop, IDEs, other agents) can ask StockSense questions.
+
+```mermaid
+flowchart LR
+    cd["Claude Desktop"] -->|"stdio: docker compose exec -T"| mcp["app.mcp_server (in the assistant container)"]
+    mcp -->|"same read tools"| api["StockSense API"]
+    mcp -->|"search_products"| vec[("product_embeddings")]
+```
+
+- **Read-only by construction:** only the read tools are registered. `resolve_review_item` doesn't exist on this server; stock changes go only through the assistant's approval flow. Tools also carry `readOnlyHint`, but that is a hint for the client, not the guarantee.
+- **No copied code:** each MCP tool wraps the same function the agent uses, so the SKU check, list caps and compact JSON are identical. API errors come back with MCP's `isError` flag.
+- **No secrets in the client config:** Claude Desktop only runs a `docker` command. The server runs inside the assistant container and uses its settings.
+- **stdout is the protocol:** over stdio, every log line goes to stderr.
+
+**Try it:** `make mcp-smoke` starts the server over stdio, lists its tools and calls `list_low_stock`. For Claude Desktop, open Settings → Developer → Edit Config, add the `stocksense` entry from [`services/assistant/examples/claude_desktop_config.example.json`](services/assistant/examples/claude_desktop_config.example.json) with your absolute path to `docker-compose.yml`, restart Claude Desktop, and ask *"What's running low?"*. The containers must be running (`make up`).
+
 **Stack:** LangGraph 1.x, Gemini (`langchain-google-genai`, AI Studio key locally), `gemini-embedding-2` + pgvector, `PostgresSaver`, FastAPI SSE, LangSmith tracing. Tests use a scripted fake model, a fake API and real Postgres checkpoints, so they never call Gemini.
 
 ---
