@@ -59,7 +59,7 @@ jobs:
     # The worker's tests create their own database (stocksense_worker_test) on it.
     services:
       db-test:
-        image: postgres:16
+        image: pgvector/pgvector:0.8.2-pg16-trixie   # same image as docker-compose.yml
         env:
           POSTGRES_DB: stocksense_test
           POSTGRES_USER: stocksense

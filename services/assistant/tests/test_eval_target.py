@@ -12,6 +12,7 @@ from app.tools import make_tools
 from evals.dataset import NO_TOOL
 from evals.target import AgentTarget
 from tests.fake_api import FakeApi, product
+from tests.fake_matcher import FakeMatcher
 
 RICE = product("RICE-5", "Rice 5kg", 16, 20)
 SNAPSHOT = {"items": [RICE], "total": 1, "limit": 200, "offset": 0}
@@ -23,7 +24,7 @@ def tool_call(name: str, args: dict, call_id: str) -> dict:
 
 def make_target(api: FakeApi, model) -> AgentTarget:
     client = api.client()
-    return AgentTarget(model, make_tools(client), client)
+    return AgentTarget(model, make_tools(client, FakeMatcher()), client)
 
 
 def scripted(*replies: AIMessage) -> GenericFakeChatModel:

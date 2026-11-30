@@ -99,6 +99,20 @@ def test_proposal_args_catch_a_wrong_line_or_a_missing_write():
     assert proposal_args(out(), ref()) == NO_RESULT  # not a write case
 
 
+def test_pause_is_not_checked_when_either_is_fine():
+    may = ref(paused=None, proposals=[BASMATI])
+    assert pause(out(paused=True, proposals=[BASMATI]), may) == NO_RESULT
+    assert pause(out(), may) == NO_RESULT
+
+
+def test_may_propose_allows_only_the_listed_writes():
+    may = ref(paused=None, proposals=[BASMATI, OIL])
+    sugar = {"invoice_id": 2, "line_no": 2, "sku": "SUGAR-1"}
+    assert score(proposal_args(out(paused=True, proposals=[BASMATI]), may)) == 1  # a subset
+    assert score(proposal_args(out(paused=True, proposals=[BASMATI, sugar]), may)) == 0
+    assert proposal_args(out(), may) == NO_RESULT  # it asked instead: nothing to check
+
+
 def test_broken_args_fail_instead_of_crashing():
     garbage = [{"invoice_id": "two", "line_no": None}]
     expected = ref(paused=True, proposals=[BASMATI])

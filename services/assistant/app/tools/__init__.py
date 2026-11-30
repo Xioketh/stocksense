@@ -2,8 +2,10 @@ from dataclasses import dataclass
 
 from langchain_core.tools import BaseTool
 
+from app.rag.matcher import ProductSearch
 from app.tools.api_client import StockSenseClient
 from app.tools.read_tools import make_read_tools
+from app.tools.search_tool import make_search_tool
 from app.tools.write_tools import make_write_tools
 
 
@@ -24,5 +26,10 @@ class ToolSet:
         return {t.name for t in self.write}
 
 
-def make_tools(client: StockSenseClient) -> ToolSet:
-    return ToolSet(read=make_read_tools(client), write=make_write_tools(client))
+def make_tools(client: StockSenseClient, search: ProductSearch) -> ToolSet:
+    """search is REQUIRED: the app can't silently start without product search.
+    Tests pass tests/fake_matcher.FakeMatcher."""
+    return ToolSet(
+        read=[*make_read_tools(client), make_search_tool(search)],
+        write=make_write_tools(client),
+    )

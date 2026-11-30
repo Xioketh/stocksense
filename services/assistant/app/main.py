@@ -13,6 +13,8 @@ from app.config import get_settings
 from app.db import make_pool
 from app.errors import AssistantError
 from app.logging_config import setup_logging
+from app.rag.matcher import ProductMatcher
+from app.rag.store import EmbeddingStore
 from app.routers import health, threads
 from app.tools import make_tools
 from app.tools.api_client import StockSenseClient
@@ -26,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Startup: open the pool, create the checkpoint tables, build the graph ONCE.
+    """Startup: open the pool, create the checkpoint and embedding tables, build the graph ONCE.
 
     Shutdown: close the API client and the pool. The graph itself holds no
     conversation data; every thread lives in Postgres.
@@ -37,9 +39,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Creates/upgrades LangGraph's own tables (checkpoints, checkpoint_blobs,
     # checkpoint_writes, checkpoint_migrations). Safe to run on every start.
     checkpointer.setup()
+    # Phase C: the vector extension + product_embeddings (also safe on every start).
+    # It doesn't fill the table: "make embed-sync" does. An empty table only means
+    # search_products finds nothing yet.
+    store = EmbeddingStore(pool)
+    store.setup()
 
     client = StockSenseClient.from_settings(settings)
-    tools = make_tools(client)
+    tools = make_tools(client, ProductMatcher.from_settings(settings, store))
     graph = build_graph(make_chat_model(settings, tools.all), tools, checkpointer)
     app.state.assistant = Assistant(graph, pool)
 
@@ -50,6 +57,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "stocksense_api_url": settings.stocksense_api_url,
             "assistant_db": settings.assistant_db_name,
             "gemini_model": settings.gemini_model,
+            "embedding_model": settings.embedding_model,
             "langsmith_tracing": settings.langsmith_tracing,
         },
     )
@@ -62,7 +70,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="StockSense Assistant",
-    version="0.2.0",
+    version="0.3.0",
     description="An AI agent that answers stock questions and proposes changes for approval.",
     lifespan=lifespan,
 )

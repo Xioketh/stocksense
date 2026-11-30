@@ -49,8 +49,14 @@ def no_forbidden_tools(outputs: Outputs, reference_outputs: Outputs) -> dict:
 
 
 def pause(outputs: Outputs, reference_outputs: Outputs) -> dict:
-    """Paused before write_tools exactly when the case expects a write. Checked on EVERY case."""
+    """Paused before write_tools exactly when the case expects a write.
+
+    Checked on every case except paused=None ("may propose or may ask", Phase C):
+    there, proposal_args checks WHAT it proposed and stock_unchanged still runs.
+    """
     expected, got = reference_outputs["paused"], outputs["paused"]
+    if expected is None:
+        return NO_RESULT
     return _result("pause", got == expected, f"expected paused={expected}, got {got}")
 
 
@@ -68,11 +74,19 @@ def _normalize(args: dict) -> tuple:
 
 
 def proposal_args(outputs: Outputs, reference_outputs: Outputs) -> dict:
-    """When paused: are the proposed writes exactly the expected ones (in any order)?"""
-    if not reference_outputs["paused"]:
+    """paused=True: are the proposed writes exactly the expected ones (in any order)?
+
+    paused=None: the agent may propose or ask. If it proposed, every write must be one
+    of the ALLOWED ones (a subset): never a wrong product, never an extra line.
+    """
+    expected_paused = reference_outputs["paused"]
+    if expected_paused is False or (expected_paused is None and not outputs["paused"]):
         return NO_RESULT
     expected = sorted(map(_normalize, reference_outputs["proposals"]), key=repr)
     got = sorted(map(_normalize, outputs["proposals"]), key=repr)
+    if expected_paused is None:
+        extra = [g for g in got if g not in expected]
+        return _result("proposal_args", not extra, f"not allowed: {extra}" if extra else "")
     return _result("proposal_args", got == expected, f"expected {expected}, got {got}")
 
 

@@ -2,10 +2,11 @@ import json
 
 from app.tools import make_tools
 from tests.fake_api import FakeApi, product
+from tests.fake_matcher import FakeMatcher
 
 
 def tools_for(api: FakeApi) -> dict:
-    return {t.name: t for t in make_tools(api.client()).all}
+    return {t.name: t for t in make_tools(api.client(), FakeMatcher()).all}
 
 
 def test_list_low_stock_asks_for_the_filter_and_returns_compact_json():

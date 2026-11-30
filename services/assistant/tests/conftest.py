@@ -40,9 +40,11 @@ from app.agent.graph import build_graph  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import make_pool  # noqa: E402
 from app.main import app  # noqa: E402
+from app.rag.store import EmbeddingStore  # noqa: E402
 from app.routers.threads import get_assistant  # noqa: E402
 from app.tools import make_tools  # noqa: E402
 from tests.fake_api import FakeApi  # noqa: E402
+from tests.fake_matcher import FakeMatcher  # noqa: E402
 from tests.fake_model import StreamingFakeChatModel  # noqa: E402
 
 TEST_ASSISTANT_KEY = "test-assistant-key"
@@ -91,7 +93,7 @@ def fake_model(*replies: AIMessage) -> StreamingFakeChatModel:
 
 def build_assistant(api: FakeApi, pool: ConnectionPool, *replies: AIMessage) -> Assistant:
     """A real graph + REAL Postgres checkpoints, with a fake model and a fake API."""
-    tools = make_tools(api.client())
+    tools = make_tools(api.client(), FakeMatcher())
     graph = build_graph(fake_model(*replies), tools, PostgresSaver(pool))
     return Assistant(graph, pool)
 
@@ -121,3 +123,13 @@ def api_client(client: TestClient) -> Callable[[Assistant], TestClient]:
         return client
 
     return use
+
+
+@pytest.fixture
+def store(pool: ConnectionPool) -> EmbeddingStore:
+    """The REAL product_embeddings table (pgvector) in stocksense_assistant_test, emptied."""
+    store = EmbeddingStore(pool)
+    store.setup()
+    with pool.connection() as conn:
+        conn.execute("TRUNCATE product_embeddings")
+    return store

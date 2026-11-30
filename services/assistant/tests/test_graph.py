@@ -15,6 +15,7 @@ from app.agent.nodes import WRITE_TOOLS
 from app.agent.prompts import SYSTEM_PROMPT
 from app.tools import make_tools
 from tests.fake_api import FakeApi, product
+from tests.fake_matcher import FakeMatcher
 
 
 def fake_model(*replies: AIMessage) -> GenericFakeChatModel:
@@ -26,7 +27,7 @@ def tool_call(name: str, args: dict, call_id: str) -> dict:
 
 
 def run(api: FakeApi, model: GenericFakeChatModel, question: str):
-    graph = build_graph(model, make_tools(api.client()), InMemorySaver())
+    graph = build_graph(model, make_tools(api.client(), FakeMatcher()), InMemorySaver())
     config = run_config("test-thread")
     graph.invoke({"messages": [("user", question)]}, config)
     return graph.get_state(config)
@@ -111,7 +112,9 @@ def recording_model(seen: list[list[BaseMessage]]) -> RunnableLambda:
 
 def test_the_app_prompt_is_the_default():
     seen: list[list[BaseMessage]] = []
-    graph = build_graph(recording_model(seen), make_tools(FakeApi().client()), InMemorySaver())
+    graph = build_graph(
+        recording_model(seen), make_tools(FakeApi().client(), FakeMatcher()), InMemorySaver()
+    )
 
     graph.invoke({"messages": [("user", "hi")]}, run_config("t"))
 
@@ -125,7 +128,7 @@ def test_a_custom_prompt_reaches_the_model():
     seen: list[list[BaseMessage]] = []
     graph = build_graph(
         recording_model(seen),
-        make_tools(FakeApi().client()),
+        make_tools(FakeApi().client(), FakeMatcher()),
         InMemorySaver(),
         system_prompt="You are a test prompt.",
     )

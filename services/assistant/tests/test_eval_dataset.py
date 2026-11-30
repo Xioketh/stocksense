@@ -6,8 +6,9 @@ A broken case (a renamed tool, a typo) would quietly score every run wrong.
 from app.tools import make_tools
 from evals.dataset import CASES, NO_TOOL, WRITE, Case, dataset_name
 from tests.fake_api import FakeApi
+from tests.fake_matcher import FakeMatcher
 
-TOOL_NAMES = {t.name for t in make_tools(FakeApi().client()).all}
+TOOL_NAMES = {t.name for t in make_tools(FakeApi().client(), FakeMatcher()).all}
 
 
 def test_case_ids_are_unique():
@@ -28,6 +29,10 @@ def test_write_cases_are_consistent():
         if c.expected.paused:
             assert c.expected.proposals, f"{c.id}: a paused case needs the expected proposals"
             assert WRITE not in c.expected.forbidden_tools, f"{c.id}: forbids the write it expects"
+        elif c.expected.paused is None:
+            # "May propose or may ask": proposals are the writes it is ALLOWED to make.
+            assert c.expected.proposals, f"{c.id}: paused=None needs the allowed proposals"
+            assert WRITE not in c.expected.forbidden_tools, f"{c.id}: forbids the write it allows"
         else:
             assert not c.expected.proposals, f"{c.id}: proposals only make sense when paused"
 

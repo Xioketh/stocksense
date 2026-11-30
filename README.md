@@ -156,7 +156,27 @@ flowchart LR
 | `get_product` | read | `GET /products/{sku}` |
 | `list_review_items` | read | `GET /invoices/review-items` |
 | `get_invoice` | read | `GET /invoices/{id}` |
+| `search_products` | read | the assistant's own `product_embeddings` table (pgvector) |
 | `resolve_review_item` | **write (needs approval)** | `POST /invoices/{id}/items/{line_no}/resolve` |
+
+### Product search (RAG with pgvector)
+
+Suppliers rarely write a product the way the shop names it: *"Basmathi Rice 1kg"*, *"Red dhal 500g"*, *"Mysore parippu"*. Exact-SKU matching sends these lines to "needs review". `search_products` finds the product **by meaning**:
+
+1. `make embed-sync` reads every product **through the API** and embeds its name with `gemini-embedding-2` (768 dimensions). Only new or renamed products are embedded again.
+2. The vectors live in `product_embeddings` in the assistant's own database (pgvector, HNSW index, cosine distance). It is a search copy: the API still owns products and stock.
+3. At search time the owner's or invoice's words are embedded and the 3 closest products are returned with a score.
+4. **Code decides whether a match is clear** (score ≥ 0.74 and at least 0.05 ahead of the runner-up), not the model. The agent proposes a fix only when the owner asked for one **and** the match is clear; otherwise it shows the options and asks. Every proposal still waits for approval.
+
+Measured with `make eval-retrieval` (28 labelled pairs: typos, other wording, Sinhala words and brands, owner words, an injected invoice line, no-match items):
+
+| recall@1 | recall@3 | MRR | no-match items rejected | ambiguous items asked |
+|---|---|---|---|---|
+| 100% (23/23) | 100% | 1.00 | 4/5 | 2/2 |
+
+The thresholds were **measured, not guessed**: unrelated shop items still score 0.6–0.72 with this model, so a guessed 0.65 let 4 of 5 no-match items through.
+
+**Known limitation:** embeddings understand *what* a product is but barely notice its **size**. *"Coconut oil 750ml"* matches *Coconut oil 1L* at 0.86 as a clear match. The owner's approval catches it; a size check in code (meaning from embeddings, exact facts from rules) is the planned fix.
 
 **Try it** (after `make up`; send `X-API-Key` = `ASSISTANT_API_KEY` from `.env`). Any new UUID is a new thread:
 
@@ -177,7 +197,7 @@ data: {"thread_id": "...", "status": "answered", "answer": "Sugar 1kg is low: ..
 
 A change ends with `"status": "pending_approval"` and its proposals. Then call `POST /threads/<uuid>/approve` (optionally with `{"edits": [{"tool_call_id": "...", "args": {"sku": "..."}}]}`) or `POST /threads/<uuid>/reject` (optionally with `{"reason": "..."}`).
 
-**Stack:** LangGraph 1.x, Gemini (`langchain-google-genai`, AI Studio key locally), `PostgresSaver`, FastAPI SSE, LangSmith tracing. Tests use a scripted fake model, a fake API and real Postgres checkpoints, so they never call Gemini.
+**Stack:** LangGraph 1.x, Gemini (`langchain-google-genai`, AI Studio key locally), `gemini-embedding-2` + pgvector, `PostgresSaver`, FastAPI SSE, LangSmith tracing. Tests use a scripted fake model, a fake API and real Postgres checkpoints, so they never call Gemini.
 
 ---
 
@@ -296,6 +316,9 @@ stocksense/
 - `alembic_version` makes migrations **safe to re-run**; destructive changes should follow **expand → contract**
 - Some `gcloud` flags exist only in **beta**
 - The API returns a clean **503** when the database is unavailable (verified live with Cloud SQL stopped)
+- **Embedding scores have a high baseline**: unrelated grocery items scored up to 0.72, so similarity thresholds must be measured on labelled data
+- `google-genai` merges a plain list of strings into **one** content for `gemini-embedding-2` (one vector for all texts); send one `Content` per text
+- **Retrieval can be poisoned** too: an invoice note naming "SUGAR-1" pulled Sugar up the ranking. The agent searches with the product words only, and every change still needs approval
 
 ---
 
