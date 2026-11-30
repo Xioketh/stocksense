@@ -27,7 +27,8 @@ def product(sku: str, name: str, qty: int, threshold: int) -> dict:
 
 class FakeApi:
     def __init__(self, routes: dict[tuple[str, str], object] | None = None) -> None:
-        # (method, path) -> (status, json body), or an exception to raise
+        # (method, path) -> (status, json body), an exception to raise, or a function
+        # request -> (status, json body) when the answer depends on the query (paging).
         self.routes = routes or {}
         self.requests: list[httpx2.Request] = []
 
@@ -38,6 +39,8 @@ class FakeApi:
             return httpx2.Response(404, json={"detail": "Not Found"})
         if isinstance(answer, Exception):
             raise answer
+        if callable(answer):
+            answer = answer(request)
         status, body = answer
         return httpx2.Response(status, json=body)
 

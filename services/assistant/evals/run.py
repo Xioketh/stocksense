@@ -23,7 +23,10 @@ from langsmith import Client, evaluate
 from app.agent.model import make_chat_model
 from app.agent.prompts import SYSTEM_PROMPT
 from app.config import get_settings
+from app.db import make_pool
 from app.logging_config import setup_logging
+from app.rag.matcher import ProductMatcher
+from app.rag.store import EmbeddingStore
 from app.tools import make_tools
 from app.tools.api_client import StockSenseClient
 from evals.dataset import dataset_name, examples
@@ -96,8 +99,17 @@ def main(argv: list[str] | None = None) -> int:
     ls_client = Client()
     data = select(ls_client, sync_dataset(ls_client), args.only)
 
+    # Phase C: search_products reads the EVAL embeddings (ASSISTANT_DB_NAME is
+    # stocksense_assistant_eval in the assistant-eval container), synced by make eval-db.
+    pool = make_pool(settings)
+    pool.open(wait=True)
+    store = EmbeddingStore(pool)
+    if not store.stored():
+        pool.close()
+        sys.exit(f"No product embeddings in {settings.assistant_db_name}: run make eval.")
+
     api = StockSenseClient.from_settings(settings)
-    tools = make_tools(api)
+    tools = make_tools(api, ProductMatcher.from_settings(settings, store))
     target = AgentTarget(make_chat_model(settings, tools.all), tools, api, system_prompt=prompt)
     evaluators = list(CODE_EVALUATORS)
     if not args.no_judge:

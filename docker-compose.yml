@@ -137,6 +137,7 @@ services:
       DB_PORT: "5432"
       STOCKSENSE_API_URL: http://api-eval:8080   # the eval API, NOT the dev one
       STOCKSENSE_API_KEY: ${API_KEY}
+      ASSISTANT_DB_NAME: stocksense_assistant_eval  # the eval's OWN embeddings, not dev's
     depends_on:
       api-eval:
         condition: service_healthy

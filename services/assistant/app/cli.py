@@ -5,6 +5,7 @@ Run INSIDE the assistant container, so the API is at http://api:8080:
     docker compose exec assistant python -m app.cli          (chat until you type "exit")
 
 Memory is InMemorySaver: one thread per run, gone when the process ends.
+Product search (Phase C) uses the real product_embeddings table: run make embed-sync first.
 A proposed write stops the graph; approving it comes in A4.
 """
 
@@ -17,7 +18,10 @@ from app.agent.graph import build_graph, run_config
 from app.agent.model import make_chat_model
 from app.agent.nodes import WRITE_TOOLS
 from app.config import get_settings
+from app.db import make_pool
 from app.logging_config import setup_logging
+from app.rag.matcher import ProductMatcher
+from app.rag.store import EmbeddingStore
 from app.tools import make_tools
 from app.tools.api_client import StockSenseClient
 
@@ -53,8 +57,12 @@ def main() -> None:
     settings = get_settings()
     setup_logging("WARNING")  # keep the terminal readable; LangSmith has the details
 
+    pool = make_pool(settings)  # only for product search; threads stay in memory here
+    pool.open(wait=True)
+    store = EmbeddingStore(pool)
+    store.setup()
     client = StockSenseClient.from_settings(settings)
-    tools = make_tools(client)
+    tools = make_tools(client, ProductMatcher.from_settings(settings, store))
     graph = build_graph(make_chat_model(settings, tools.all), tools, InMemorySaver())
     config = new_thread()
 
@@ -70,6 +78,7 @@ def main() -> None:
                 config = new_thread()
     finally:
         client.close()
+        pool.close()
 
 
 if __name__ == "__main__":

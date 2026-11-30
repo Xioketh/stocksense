@@ -6,6 +6,7 @@ from langgraph.graph import END
 from app.agent.nodes import READ_TOOLS, WRITE_TOOLS, make_router, run_tool_calls
 from app.tools import make_tools
 from tests.fake_api import FakeApi, product
+from tests.fake_matcher import FakeMatcher
 
 
 def call(name: str, args: dict, call_id: str = "call-1") -> dict:
@@ -19,7 +20,7 @@ def test_every_call_gets_its_own_tool_message():
             ("GET", "/products/SUGAR-1"): (200, product("SUGAR-1", "Sugar 1kg", 3, 5)),
         }
     )
-    tools = make_tools(api.client())
+    tools = make_tools(api.client(), FakeMatcher())
     message = AIMessage(
         content="",
         tool_calls=[
@@ -35,7 +36,7 @@ def test_every_call_gets_its_own_tool_message():
 
 
 def test_unknown_tool_name_becomes_feedback():
-    tools = make_tools(FakeApi().client())
+    tools = make_tools(FakeApi().client(), FakeMatcher())
     message = AIMessage(content="", tool_calls=[call("delete_everything", {})])
 
     [result] = run_tool_calls(message, {t.name: t for t in tools.read})
@@ -47,7 +48,7 @@ def test_unknown_tool_name_becomes_feedback():
 
 def test_write_tool_reaching_the_read_node_is_refused_and_never_runs():
     api = FakeApi()
-    tools = make_tools(api.client())
+    tools = make_tools(api.client(), FakeMatcher())
     message = AIMessage(
         content="",
         tool_calls=[call("resolve_review_item", {"invoice_id": 1, "line_no": 1, "sku": "X"})],
@@ -60,7 +61,7 @@ def test_write_tool_reaching_the_read_node_is_refused_and_never_runs():
 
 
 def test_bad_arguments_become_feedback():
-    tools = make_tools(FakeApi().client())
+    tools = make_tools(FakeApi().client(), FakeMatcher())
     message = AIMessage(content="", tool_calls=[call("get_invoice", {"invoice_id": "twelve"})])
 
     [result] = run_tool_calls(message, {t.name: t for t in tools.read})
@@ -72,7 +73,7 @@ def test_bad_arguments_become_feedback():
 def test_a_crashing_tool_is_logged_and_still_answered(caplog):
     # A 200 with an unexpected body makes the tool raise KeyError (a bug on our side).
     api = FakeApi({("GET", "/products"): (200, {"unexpected": True})})
-    tools = make_tools(api.client())
+    tools = make_tools(api.client(), FakeMatcher())
     message = AIMessage(content="", tool_calls=[call("list_low_stock", {})])
 
     with caplog.at_level(logging.ERROR):

@@ -54,9 +54,8 @@ class Settings(BaseSettings):
     # Changing it means re-embedding every product ("make embed-sync" does it):
     # vectors from two different models can't be compared.
     embedding_model: str = "gemini-embedding-2"
-    # The lowest similarity (0..1) that still counts as a suggestion. A starting guess:
-    # the retrieval eval (step 5) measures real scores and we set it from those.
-    match_min_score: float = Field(default=0.65, ge=0, le=1)
+    match_min_score: float = Field(default=0.74, ge=0, le=1)
+    match_min_gap: float = Field(default=0.05, ge=0, le=1)
 
     # ---------- LangSmith tracing (read by the LangSmith SDK from env vars) ----------
     langsmith_tracing: bool = False
@@ -83,4 +82,3 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-    
