@@ -5,7 +5,7 @@ API_DIR := services/api
 WORKER_DIR := services/worker
 ASSISTANT_DIR := services/assistant
 
-.PHONY: up down logs logs-worker logs-assistant migrate assistant-db psql test-db test test-api test-worker test-assistant lint format check reset-db eval-db eval eval-extraction embed-sync
+.PHONY: up down logs logs-worker logs-assistant migrate assistant-db psql test-db test test-api test-worker test-assistant lint format check reset-db eval-db eval eval-extraction embed-sync mcp-smoke
 
 up:            ## Build and start db + api + worker + assistant in the background
 	docker compose up -d --build db api worker assistant
@@ -30,6 +30,9 @@ assistant-db:  ## Create the assistant's database on an EXISTING volume (safe to
 
 embed-sync:    ## Embed new/renamed product names for matching (Phase C). ARGS="--full" re-embeds all
 	docker compose exec assistant python -m app.rag.sync $(ARGS)
+
+mcp-smoke:     ## Start the MCP server over stdio like Claude Desktop does, list tools, call one (Phase D)
+	docker compose exec assistant python -m app.mcp_smoke
 
 psql:          ## Open a psql shell on the local database
 	docker compose exec db psql -U stocksense -d stocksense

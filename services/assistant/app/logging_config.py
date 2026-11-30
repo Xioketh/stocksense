@@ -2,6 +2,7 @@ import json
 import logging
 import sys
 from datetime import UTC, datetime
+from typing import TextIO
 
 # Attributes every LogRecord has. Anything else came from `extra={...}`.
 _STANDARD_ATTRS = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime", "color_message"}
@@ -30,8 +31,12 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, default=str)
 
 
-def setup_logging(level: str = "INFO") -> None:
-    handler = logging.StreamHandler(sys.stdout)
+def setup_logging(level: str = "INFO", stream: TextIO = sys.stdout) -> None:
+    """stdout for the web service (Cloud Logging reads it).
+
+    The MCP server passes sys.stderr: over stdio, stdout carries the protocol.
+    """
+    handler = logging.StreamHandler(stream)
     handler.setFormatter(JsonFormatter())
 
     root = logging.getLogger()

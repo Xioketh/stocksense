@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "stocksense": {
+      "command": "docker",
+      "args": [
+        "compose",
+        "-f",
+        "C:\\Users\\<you>\\projects\\stocksense\\docker-compose.yml",
+        "exec",
+        "-T",
+        "assistant",
+        "python",
+        "-m",
+        "app.mcp_server"
+      ]
+    }
+  }
+}

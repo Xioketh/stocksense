@@ -20,3 +20,6 @@ httpx2==2.16.2
 # (it needs >=3.3.0), but app/rag/embedder.py imports it directly, so we pin it.
 # No "pgvector" package: vectors go to Postgres as text ('[0.1,...]'::vector).
 google-genai==3.6.1
+
+# D: the MCP server (app/mcp_server.py). SDK v2: FastMCP is now MCPServer.
+mcp==2.3.0
